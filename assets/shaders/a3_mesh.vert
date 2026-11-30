@@ -8,19 +8,14 @@ out vec3 position;
 out vec3 normal;
 out vec2 tcoord;
 
-// World (model) matrix for the debug colours
-uniform mat4 u_transform;
-
-// Model * View * Projection
+uniform mat4 u_world;
 uniform mat4 u_mvp;
 
 void main()
 {
-    vec4 pos = u_transform * vec4(vertex_position, 1.0);
-
-    position = pos.xyz;
+    position = (u_world * vec4(vertex_position, 1.0)).xyz;
     tcoord = vertex_tcoord;
-    normal = mat3(u_transform) * vertex_normal;
+    normal = normalize(transpose(inverse(mat3(u_world))) * vertex_normal);
 
     gl_Position = u_mvp * vec4(vertex_position, 1.0);
 }
