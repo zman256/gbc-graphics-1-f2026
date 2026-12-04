@@ -33,6 +33,10 @@ enum ShaderVertexAttribute : int
     ATTRIBUTE_TCOORDS
 };
 
+// Shader style + colour-space to use for each object, indexed the same as meshes[]
+int object_styles[5]{ 3, 1, 2, 3, 0 };
+int object_color_spaces[5]{ 0, 1, 0, 0, 1 };
+
 struct App
 {
     GLFWwindow* window;
@@ -40,6 +44,53 @@ struct App
     int attribute_color;
     int color_space;
 };
+
+struct Camera
+{
+    Vector3 position;
+    float yaw;      
+    float pitch;    
+    double prev_mouse_x;
+    double prev_mouse_y;
+};
+
+Matrix UpdateCamera(Camera* camera, GLFWwindow* window, float dt)
+{
+    const float sensitivity = 0.002f;
+    const float move_speed = 10.0f;
+
+    // mouse look
+    double mouse_x, mouse_y;
+    glfwGetCursorPos(window, &mouse_x, &mouse_y);
+    camera->yaw += (float)(mouse_x - camera->prev_mouse_x) * sensitivity;
+    camera->pitch -= (float)(mouse_y - camera->prev_mouse_y) * sensitivity;
+    camera->pitch = Clamp(camera->pitch, -89.0f * DEG2RAD, 89.0f * DEG2RAD);
+    camera->prev_mouse_x = mouse_x;
+    camera->prev_mouse_y = mouse_y;
+
+    Vector3 forward
+    {
+        sinf(camera->yaw) * cosf(camera->pitch),
+        sinf(camera->pitch),
+        -cosf(camera->yaw) * cosf(camera->pitch)
+    };
+
+    Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, Vector3UnitY));
+    Vector3 up = Vector3CrossProduct(right, forward);
+
+    // inputs
+    Vector3 direction{};
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) direction = direction + forward;
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) direction = direction - forward;
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) direction = direction + right;
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) direction = direction - right;
+    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS) direction = direction + up;
+    if (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) direction = direction - up;
+
+    camera->position = camera->position + Vector3Normalize(direction) * (move_speed * dt);
+
+    return MatrixLookAt(camera->position, camera->position + forward, Vector3UnitY);
+}
 
 struct Mesh
 {
@@ -105,6 +156,16 @@ void LoadMeshSphere(Mesh* mesh)
     LoadMeshGpu(mesh);
 
     par_shapes_free_mesh(par);
+}
+
+void LoadMeshTriangle(Mesh* mesh)
+{
+    mesh->positions = { { -1.0f, -1.0f, 0.0f }, { 1.0f, -1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } };
+    mesh->normals = { { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 1.0f } };
+    mesh->tcoords = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.5f, 1.0f } };
+    mesh->index_count = 3;
+
+    LoadMeshGpu(mesh);
 }
 
 void LoadMeshPar(Mesh* mesh, par_shapes_mesh* par)
@@ -206,9 +267,10 @@ Image GenImageTest()
     {
         for (int y = 0; y < img.height; y++)
         {
-            Color red = { 255, 0, 0, 255 };
-            Color blue = { 0, 0, 255, 255 };
-            Color color = y >= img.height / 2 ? red : blue;
+            Color white = { 255, 255, 255, 255 };
+            Color purple = { 128, 0, 255, 255 };
+            int tile = 32;
+            Color color = ((x / tile) + (y / tile)) % 2 == 0 ? white : purple;
             img.pixels[y * img.width + x] = color;
         }
     }
@@ -221,16 +283,20 @@ void Init(App* app);
 int main()
 {
     App app{};
-    app.attribute_color = ATTRIBUTE_TCOORDS + 1;
+    app.attribute_color = object_styles[0];
+    app.color_space = object_color_spaces[0];
     Init(&app);
 
     int width, height;
     glfwGetWindowSize(app.window, &width, &height);
 
-    Mesh meshes[3];
-    LoadMeshPlane(&meshes[0]);
+    Mesh meshes[5];
+    //LoadMeshPlane(&meshes[0]);
+	LoadMeshObj(&meshes[0], "./assets/meshes/gun.obj");
     LoadMeshSphere(&meshes[1]);
-    LoadMeshObj(&meshes[2], "./assets/meshes/head.obj");
+    LoadMeshObj(&meshes[2], "./assets/meshes/monkey.obj");
+    LoadMeshObj(&meshes[3], "./assets/meshes/head.obj");
+    LoadMeshTriangle(&meshes[4]);
 
     GLuint vs_shader = LoadShader(GL_VERTEX_SHADER, "./assets/shaders/a3_mesh.vert");
     GLuint fs_shader = LoadShader(GL_FRAGMENT_SHADER, "./assets/shaders/a3_mesh.frag");
@@ -265,7 +331,15 @@ int main()
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, head_image_width, head_image_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, head_image_memory);
     glBindTexture(GL_TEXTURE_2D, GL_NONE);
 
+    GLuint textures[5]{ test_texture, test_texture, test_texture, head_texture, test_texture };
+
+    Camera camera{};
+    camera.position = { 0.0f, 0.0f, 10.0f };
+    glfwGetCursorPos(app.window, &camera.prev_mouse_x, &camera.prev_mouse_y);
+
+    double prev_time = glfwGetTime();
     glEnable(GL_DEPTH_TEST);
+
     while (!glfwWindowShouldClose(app.window))
     {
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -275,9 +349,15 @@ int main()
         static float animate_z = 0.0f;
 
         Matrix translation = MatrixTranslate(0.0f, 0.0f, 5.0f + (sinf(glfwGetTime()) * 3.0f) * animate_z);;
-        Matrix rotation = MatrixRotateY(glfwGetTime() * 00.0f * DEG2RAD);
+        Matrix rotation = MatrixRotateY(glfwGetTime() * (app.object_index == 0 ? 45.0f : 0.0f) * DEG2RAD);
         Matrix world = rotation * translation;
-        Matrix view = MatrixLookAt({ 0.0f, 0.0f, 10.0f }, { 0.0f, 0.0f, 0.0f }, Vector3UnitY);
+        //Matrix view = MatrixLookAt({ 0.0f, 0.0f, 10.0f }, { 0.0f, 0.0f, 0.0f }, Vector3UnitY);
+
+        double time = glfwGetTime();
+        float dt = (float)(time - prev_time);
+        prev_time = time;
+        Matrix view = UpdateCamera(&camera, app.window, dt);
+
         //Matrix proj = MatrixOrtho(-10.0, 10.0, -10.0, 10.0, 0.1, 10.0);                   // 2D projection (objects appear the same size regardless of distance from the camera)
         Matrix proj = MatrixPerspective(PI * 0.5f, (width / (float)height), 0.1, 100.0);    // 3D projection (objects closer to the camera appear bigger)
         Matrix mvp = world * view * proj;
@@ -301,8 +381,8 @@ int main()
         glBindVertexArray(mesh.vao);
 
         glActiveTexture(GL_TEXTURE0 + texture_unit);    // 0 + 15 == 15
-        glBindTexture(GL_TEXTURE_2D, test_texture);     // texture is bound to currently active texture unit (15)
-        glDrawArrays(GL_TRIANGLES, 0, mesh.index_count);
+        glBindTexture(GL_TEXTURE_2D, textures[app.object_index]);   // texture is bound to currently active texture unit (15)
+        glDrawArrays(app.object_index == 0 ? GL_POINTS : GL_TRIANGLES, 0, mesh.index_count);
         glActiveTexture(GL_TEXTURE0);                   // 0 is the default active texture unit (reset to default the same way we unbind buffers and textures)
         glBindTexture(GL_TEXTURE_2D, GL_NONE);
 
@@ -327,7 +407,9 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mods
 
     if (key == GLFW_KEY_TAB && action == GLFW_PRESS)
     {
-        ++app->object_index %= 3;
+        ++app->object_index %= 5;
+        app->attribute_color = object_styles[app->object_index];
+        app->color_space = object_color_spaces[app->object_index];
     }
 
     if (key == GLFW_KEY_C && action == GLFW_PRESS)
@@ -360,6 +442,7 @@ void Init(App* app)
 
     glfwSetWindowUserPointer(app->window, app);
     glfwSetKeyCallback(app->window, KeyCallback);
+    glfwSetInputMode(app->window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
 
     glfwMakeContextCurrent(app->window);
     assert(gladLoadGLLoader((GLADloadproc)glfwGetProcAddress) == true);

@@ -30,6 +30,11 @@ void main()
         case 3:
             color = texture(u_sampler, tcoord).xyz;
             break;
+
+        case 4:
+        vec3 light_direction = normalize(vec3(1.0, 1.0, 1.0));
+        color = texture(u_sampler, tcoord).rgb * max(dot(normalize(normal), light_direction), 0.0);
+            break;
     }
     
     if (u_color_space == 1)
