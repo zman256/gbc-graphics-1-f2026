@@ -34,7 +34,7 @@ enum ShaderVertexAttribute : int
 };
 
 // Shader style + colour-space to use for each object, indexed the same as meshes[]
-int object_styles[5]{ 3, 1, 2, 3, 0 };
+int object_styles[5]{ 4, 1, 2, 3, 0 };
 int object_color_spaces[5]{ 0, 1, 0, 0, 1 };
 
 struct App
@@ -414,7 +414,7 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mods
 
     if (key == GLFW_KEY_C && action == GLFW_PRESS)
     {
-        ++app->attribute_color %= 4;
+        ++app->attribute_color %= 5;
     }
     if (key == GLFW_KEY_V && action == GLFW_PRESS)
     {
